@@ -213,6 +213,20 @@ th.num{text-align:right}
 .trip-legend a{font-size:12.5px;text-decoration:none}
 .trip-legend a:hover{text-decoration:underline}
 
+/* relatório em PDF */
+dialog.pdfdlg{border:1px solid var(--border);border-radius:var(--r-lg);padding:0;width:min(520px,calc(100vw - 32px));background:var(--surface);color:var(--text);box-shadow:0 20px 48px rgba(15,23,42,.28)}
+dialog.pdfdlg::backdrop{background:rgba(15,23,42,.5)}
+.pdfdlg-wrap{display:flex;flex-direction:column;gap:12px;padding:16px}
+.pdfdlg-wrap h2{font-size:16px;font-weight:600}
+.pdfdlg-wrap fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.pdfdlg-wrap .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;cursor:pointer;font-size:13px;line-height:1.45}
+.pdfdlg-wrap .opt:has(input:checked){border-color:var(--primary);background:var(--primary-soft)}
+.pdfdlg-wrap .opt input{accent-color:var(--primary);margin-top:3px;flex:none}
+.pdfdlg-wrap .muted{font-size:12px}
+.pdfdlg-actions{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.pdfdlg-actions #pdfdlg-msg{margin-right:auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
 /* trajeto */
 .trip-btn{height:26px;padding:0 8px;font-size:12px;margin-top:6px;gap:5px;font-family:var(--font-ui);letter-spacing:0}
 .trip-btn svg{width:13px;height:13px}
@@ -318,6 +332,9 @@ footer p{margin:0 0 6px}
       <button id="btn-copy" type="button" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
         Copiar tabela</button>
+      <button id="btn-pdf" type="button" disabled hidden title="Baixar o relatório e os comparativos em PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4Z"/><path d="M14 3v4h4"/><path d="M12 11v6"/><path d="m9.5 14.5 2.5 2.5 2.5-2.5"/></svg>
+        Relatório em PDF</button>
       <button id="btn-csv" type="button" disabled hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
         Baixar planilha (.csv)</button>
@@ -413,6 +430,19 @@ footer p{margin:0 0 6px}
       </section>
     </div>
   </div>
+
+  <dialog class="pdfdlg" id="pdfdlg" aria-labelledby="pdfdlg-title">
+    <form method="dialog" class="pdfdlg-wrap" id="pdfdlg-form">
+      <h2 id="pdfdlg-title">Relatório em PDF</h2>
+      <fieldset><legend class="sr">O que entra no PDF</legend>
+        <label class="opt"><input type="radio" name="pdfscope" value="veh" checked><span><b>Este veículo</b> <span class="muted" id="pdfopt-veh"></span><br><span class="muted">Resumo, todos os usos (ligou → desligou) com local, tempo e link do trajeto, e a conferência da leitura.</span></span></label>
+        <label class="opt" data-fleet><input type="radio" name="pdfscope" value="fleet"><span><b>Frota inteira</b> <span class="muted" id="pdfopt-fleet"></span><br><span class="muted">Resumo da frota, viagens repetidas entre carros e o relatório completo de cada veículo.</span></span></label>
+        <label class="opt" data-fleet><input type="radio" name="pdfscope" value="cross"><span><b>Só o comparativo</b><br><span class="muted">Resumo da frota e as viagens repetidas entre carros (mesma cidade no mesmo dia).</span></span></label>
+      </fieldset>
+      <p class="muted" id="pdfdlg-day" hidden></p>
+      <div class="pdfdlg-actions"><span class="muted" id="pdfdlg-msg" role="status"></span><button value="cancel" type="submit" formnovalidate>Cancelar</button><button type="button" class="btn-primary" id="pdfdlg-go">Gerar PDF</button></div>
+    </form>
+  </dialog>
 
   <dialog class="trip" id="trip" aria-labelledby="trip-title">
     <div class="trip-wrap">
@@ -1323,6 +1353,153 @@ $("#trip").addEventListener("click",e=>{if(e.target===e.currentTarget)closeTrip(
 $("#trip").addEventListener("close",()=>{if(TRIP_MAP){TRIP_MAP.remove();TRIP_MAP=null;}});
 $("#tbl").addEventListener("click",e=>{const b=e.target.closest("[data-trip]");if(b)openTrip(+b.dataset.trip);});
 
+/* ---------------- relatório em PDF ---------------- */
+function loadScript(src){return new Promise((res,rej)=>{const sc=document.createElement("script");sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error("script"));document.head.appendChild(sc);});}
+let PDFLIB_P=null;
+function loadPdfLib(){
+  if(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API.autoTable)return Promise.resolve(window.jspdf.jsPDF);
+  if(!PDFLIB_P)PDFLIB_P=loadScript(EMB&&EMB.jspdf?EMB.jspdf:LIB+"pdfgen/jspdf.umd.min.js")
+    .then(()=>loadScript(EMB&&EMB.autotable?EMB.autotable:LIB+"pdfgen/jspdf.plugin.autotable.min.js"))
+    .then(()=>{if(!window.jspdf||!window.jspdf.jsPDF.API.autoTable)throw new Error("pdf");return window.jspdf.jsPDF;})
+    .catch(e=>{PDFLIB_P=null;throw e;});
+  return PDFLIB_P;
+}
+// a fonte padrão do PDF cobre o português; troca só os símbolos que ela não tem
+const pt=v=>String(v??"").replace(/→/g,"->").replace(/≥/g,">=").replace(/≈/g,"~").replace(/×/g,"x").replace(/…/g,"...").replace(/[^\x00-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022]/g,"");
+const C_={pri:[30,78,140],txt:[31,41,55],txt2:[107,114,128],bd:[226,229,233],soft:[234,242,255],sunk:[241,243,245],ok:[22,131,91],warn:[183,121,31],head:[249,250,251]};
+function pdfVehicles(){const S=STATE,vs=vehList(S);
+  return vs?vs.map((v,i)=>({key:v.key,meta:v.meta,rows:S.rows.filter(r=>r.veh===v.key),files:v.files,i})):[{key:"",meta:S.meta,rows:S.rows,i:0}];}
+async function makePdf(scope){
+  const jsPDF=await loadPdfLib();
+  const doc=new jsPDF({orientation:"landscape",unit:"pt",format:"a4",compress:true});
+  const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=36,TOP=62,S=STATE;
+  const now=new Date(),p2=n=>String(n).padStart(2,"0");
+  const gen="Gerado em "+p2(now.getDate())+"/"+p2(now.getMonth()+1)+"/"+now.getFullYear()+" às "+p2(now.getHours())+":"+p2(now.getMinutes());
+  const title={veh:"Relatório do veículo",fleet:"Relatório da frota",cross:"Comparativo da frota: viagens repetidas"}[scope];
+  const fleet=vehList(S),vehs=pdfVehicles();
+  let y=TOP;
+  const color=(c)=>doc.setTextColor(c[0],c[1],c[2]);
+  const text=(t,x,yy,o)=>doc.text(pt(t),x,yy,o);
+  const ensure=h=>{if(y+h>H-44){doc.addPage();y=TOP;}};
+  const h2=t=>{ensure(40);doc.setFont("helvetica","bold");doc.setFontSize(13);color(C_.txt);text(t,M,y+12);y+=24;};
+  const para=(t,size,col)=>{doc.setFont("helvetica","normal");doc.setFontSize(size||9);color(col||C_.txt2);const ls=doc.splitTextToSize(pt(t),W-2*M);ensure(ls.length*(size||9)*1.3+4);doc.text(ls,M,y+(size||9));y+=ls.length*(size||9)*1.3+4;};
+  const table=(opt)=>{doc.autoTable(Object.assign({startY:y,margin:{left:M,right:M,top:TOP,bottom:44},theme:"grid",
+      styles:{font:"helvetica",fontSize:8,cellPadding:{top:4,bottom:4,left:5,right:5},textColor:C_.txt,lineColor:C_.bd,lineWidth:.5,valign:"top",overflow:"linebreak"},
+      headStyles:{fillColor:C_.head,textColor:C_.txt2,fontStyle:"bold",fontSize:8},
+      didDrawCell:d=>{const L=d.cell.raw&&d.cell.raw.link;if(L&&d.section==="body")doc.link(d.cell.x,d.cell.y,d.cell.width,d.cell.height,{url:L});},
+      didParseCell:d=>{if(d.cell.raw&&d.cell.raw.link&&d.section==="body")d.cell.styles.textColor=C_.pri;}},opt));y=doc.lastAutoTable.finalY+14;};
+  const cell=(content,extra)=>Object.assign({content:pt(content)},extra||{});
+  // resumo da frota
+  const fleetSummary=()=>{
+    h2("Veículos ("+vehs.length+")");
+    table({head:[["Placa","Veículo","Vezes que ligou","Tempo ligado","Dias com uso","Registros cobertos","Arquivo"]],
+      body:vehs.map(v=>{const st=v.rows.length?usageStats(v.rows):null,{usos}=st?build(v.rows):{usos:[]};const days=new Set(usos.map(u=>dayOf((u.start||u.end).row.ts))).size;
+        return [cell(v.meta.plate||v.key,{styles:{fontStyle:"bold"}}),cell(v.meta.vehicle?v.meta.vehicle.replace(v.meta.plate,"").trim():""),cell(st?st.starts:"-",{styles:{halign:"right"}}),cell(st?fmtDur(st.tot):"-",{styles:{halign:"right"}}),cell(days,{styles:{halign:"right"}}),cell(st&&st.first?st.first.ts.slice(0,16)+" a "+st.last.ts.slice(0,16):"sem registros"),cell((v.files||[S.fileName]).join(", "))];}),
+      columnStyles:{0:{cellWidth:62},2:{cellWidth:62},3:{cellWidth:70},4:{cellWidth:54},5:{cellWidth:150}}});
+  };
+  // viagens repetidas
+  const crossSection=async()=>{
+    try{await loadMun();}catch(e){h2("Viagens repetidas entre carros");para("Não foi possível carregar a lista de municípios para montar o comparativo.");return;}
+    const D=crossData();h2("Viagens repetidas entre carros ("+(D?D.list.length:0)+")");
+    para("Carros diferentes que estiveram na mesma cidade no mesmo dia. A cidade é a do lugar onde o carro desligou, tirada do endereço do relatório e conferida com a lista de municípios do IBGE."+
+      (D&&D.baseCity?" Cidade-base da frota: "+D.baseCity.name+" "+D.baseCity.uf+" ("+($("#cross-base").checked?"contada":"fora do comparativo")+").":""));
+    if(!D||!D.list.length){para("Nenhum dia com dois ou mais carros na mesma cidade.",10,C_.txt);return;}
+    const body=[];
+    for(const e of D.list){
+      e.per.forEach((c,ci)=>{const x=c.first,inCity=x.from&&x.from.key===e.city.key,url=routeUrl(tripOf(x.u,x.rows));
+        const row=[];
+        if(ci===0){row.push(cell(weekday(e.day)+" "+e.day,{rowSpan:e.per.length,styles:{fontStyle:"bold"}}));row.push(cell(e.city.name+" "+e.city.uf+(e.city.how==="aproximada"?" (pela localização)":"")+(e.same?"\n("+e.same.join(" e ")+" estiveram lá ao mesmo tempo)":""),{rowSpan:e.per.length}));}
+        row.push(cell(c.plate,{styles:{fontStyle:"bold"}}),cell(inCity?"rodou na cidade":x.from?"saiu de "+x.from.name+(x.a?" às "+timeOf(x.a.ts).slice(0,5):""):"-"),
+          cell(timeOf(x.b.ts).slice(0,5)),cell(c.n>1?"última parada às "+timeOf(c.visits[c.n-1].b.ts).slice(0,5):c.left?"ficou até "+timeOf(c.left.ts).slice(0,5)+(dayOf(c.left.ts)!==e.day?" de "+c.left.ts.slice(0,5):""):"-"),
+          cell(c.n,{styles:{halign:"right"}}),cell(x.b.addr||coordTxt(x.b)),url?cell("abrir no mapa",{link:url}):cell(""));
+        body.push(row);});
+    }
+    table({head:[["Dia","Cidade","Placa","Saída","Chegou","Depois","Paradas","Endereço da chegada","Trajeto"]],body,
+      columnStyles:{0:{cellWidth:62},1:{cellWidth:110},2:{cellWidth:56},3:{cellWidth:110},4:{cellWidth:40},5:{cellWidth:96},6:{cellWidth:40},8:{cellWidth:60}}});
+  };
+  // relatório de um veículo
+  const vehSection=(v,onlyDay)=>{
+    const rows=v.rows;if(!rows.length)return;
+    const {events,usos,first,last}=build(rows),st=usageStats(rows),m=v.meta;
+    ensure(150);
+    doc.setFont("helvetica","bold");doc.setFontSize(15);const plate=pt(m.plate||v.key||"-"),pw=doc.getTextWidth(plate)+16;
+    doc.setDrawColor(C_.txt[0],C_.txt[1],C_.txt[2]);doc.setLineWidth(1.2);doc.roundedRect(M,y,pw,24,3,3);color(C_.txt);doc.text(plate,M+8,y+17);
+    doc.setFontSize(14);text(m.vehicle?m.vehicle.replace(m.plate,"").trim()||m.vehicle:"",M+pw+12,y+17);y+=36;
+    const kv=[["Cliente",m.client||"-"],["Período do relatório",m.period||"-"],["Registros cobertos",first&&last?first.ts.slice(0,16)+" a "+last.ts.slice(0,16):"-"],["Arquivo",(v.files||[S.fileName]).join(", ")]];
+    const cw=(W-2*M)/4;kv.forEach(([k,val],i)=>{doc.setFont("helvetica","normal");doc.setFontSize(8);color(C_.txt2);text(k,M+i*cw,y+8);doc.setFontSize(9.5);color(C_.txt);doc.text(doc.splitTextToSize(pt(val),cw-12).slice(0,2),M+i*cw,y+21);});
+    y+=40;
+    const mode=modeOf(rows),ver=events.filter(e=>e.row.v===1).length;
+    const issues=eventIssues(events,{rows});
+    const stats=[["Vezes que ligou",String(st.starts),st.atStart?"+ já estava ligado no início":"partidas"],["Tempo ligado",fmtDur(st.tot),"soma dos períodos ligado"],
+      ["Dias com uso",String(new Set(usos.map(u=>dayOf((u.start||u.end).row.ts))).size),""],["Conferência",mode==="texto"?(issues.length?issues.length+" alerta(s)":"Exato"):ver+"/"+events.length,mode==="texto"?"valores lidos do texto do PDF":"eventos confirmados em 2 leituras"]];
+    doc.setDrawColor(C_.bd[0],C_.bd[1],C_.bd[2]);doc.setLineWidth(.6);doc.roundedRect(M,y,W-2*M,46,4,4);
+    stats.forEach(([k,val,sub],i)=>{const x=M+i*cw+10;if(i)doc.line(M+i*cw,y,M+i*cw,y+46);doc.setFont("helvetica","normal");doc.setFontSize(8);color(C_.txt2);text(k,x,y+13);
+      doc.setFont("helvetica","bold");doc.setFontSize(13);color(i===3?(issues.length?C_.warn:C_.ok):C_.txt);text(val,x,y+29);doc.setFont("helvetica","normal");doc.setFontSize(7.5);color(C_.txt2);text(sub,x,y+40);});
+    y+=60;
+    if(onlyDay&&onlyDay!=="all")para("Somente o dia "+onlyDay+" (filtro escolhido na tela).",9,C_.txt);
+    const body=[];let curDay=null;
+    for(const u of usos){const s=u.start,e=u.end,ref=(s||e).row,d=dayOf(ref.ts);if(onlyDay&&onlyDay!=="all"&&d!==onlyDay)continue;
+      if(d!==curDay){curDay=d;body.push([cell(weekday(d)+", "+d+"  ·  "+usos.filter(x=>dayOf((x.start||x.end).row.ts)===d).length+" uso(s)",{colSpan:7,styles:{fillColor:C_.sunk,fontStyle:"bold"}})]);}
+      const a=s?s.row.t:first.t,b=e?e.row.t:last.t,loc=r=>r?(r.lat!=null?coordTxt(r):"coordenada ilegível")+(r.addr?"\n"+r.addr:""):"";
+      const chk=[s&&s.row,e&&e.row].filter(Boolean),flag=issues.some(x=>x.e===s||x.e===e);
+      const url=routeUrl(tripOf(u,rows));
+      body.push([cell(s?timeOf(s.row.ts)+(s.atStart?"\njá estava ligado":""):"antes do início"),cell(loc(s&&s.row),s&&s.row.lat!=null?{link:mapsUrl(s.row)}:{}),
+        cell(e?timeOf(e.row.ts)+(dayOf(e.row.ts)!==d?"\n"+e.row.ts.slice(0,10):""):"ainda ligado\nfim do arquivo"),cell(loc(e&&e.row),e&&e.row.lat!=null?{link:mapsUrl(e.row)}:{}),
+        cell((!s||s.atStart||!e?">= ":"")+fmtDur(b-a),{styles:{halign:"right"}}),url?cell("abrir no mapa",{link:url}):cell(""),
+        cell(flag?"conferir":chk.every(r=>r.how==="texto")?"texto do PDF":chk.every(r=>r.v===1)?"2 leituras":"conferir",flag?{styles:{textColor:C_.warn,fontStyle:"bold"}}:{})]);}
+    if(!body.length)body.push([cell("Nenhum uso encontrado neste período.",{colSpan:7,styles:{halign:"center",textColor:C_.txt2}})]);
+    table({head:[["Ligou","Local onde ligou","Desligou","Local onde desligou","Tempo ligado","Trajeto","Conferência"]],body,
+      columnStyles:{0:{cellWidth:62},2:{cellWidth:62},4:{cellWidth:72},5:{cellWidth:62},6:{cellWidth:66}}});
+    // conferência
+    const lines=[];const seq=checkSequence(rows);if(seq)lines.push(seq);for(const x of issues)lines.push(x.msg.replace(/<[^>]+>/g,""));
+    const al=(S.alerts||[]).filter(a=>!fleet||a.veh===v.key);for(const a2 of al)lines.push((a2.file?a2.file+", pág. ":"Pág. ")+a2.page+(a2.line?", linha "+a2.line:"")+": "+a2.msg.replace(/<[^>]+>/g,""));
+    const nts=(S.notes||[]).filter(n=>typeof n==="string"||!fleet||n.veh===v.key||n.veh==="*").map(n=>typeof n==="string"?n:n.t);
+    ensure(40);doc.setFont("helvetica","bold");doc.setFontSize(10);color(C_.txt);text("Conferência da leitura",M,y+10);y+=16;
+    const all=[(mode==="texto"?rows.length+" registros lidos do texto embutido do PDF.":rows.length+" registros lidos. "+ver+" de "+events.length+" eventos confirmados por uma segunda leitura independente.")+(seq?"":" Horários em ordem crescente, sem registros fora de ordem."),...lines.slice(0,40),...(lines.length>40?["... e mais "+(lines.length-40)+" alerta(s); veja na tela."]:[]),...nts];
+    if(!lines.length)all.push("Nenhum alerta.");
+    for(const l of all)para("• "+l,8.5,C_.txt);
+    y+=6;
+  };
+  // monta
+  if(scope==="veh"){const V=STATE._v||S;vehSection(fleet?vehs.find(v=>v.key===VEH)||vehs[0]:vehs[0],DAY);}
+  else{fleetSummary();await crossSection();
+    if(scope==="fleet")for(const v of vehs){doc.addPage();y=TOP;vehSection(v,"all");}}
+  // cabeçalho e rodapé em todas as páginas
+  const N=doc.getNumberOfPages();
+  for(let i=1;i<=N;i++){doc.setPage(i);
+    doc.setFillColor(C_.pri[0],C_.pri[1],C_.pri[2]);doc.roundedRect(M,22,18,18,3,3,"F");doc.setDrawColor(255,255,255);doc.setLineWidth(1.4);doc.circle(M+7,34,3,"S");doc.line(M+9.2,31.8,M+14,26);
+    doc.setFont("helvetica","bold");doc.setFontSize(12);color(C_.txt);text("Diário de Ignição",M+26,35);const bw=doc.getTextWidth(pt("Diário de Ignição"));
+    doc.setDrawColor(C_.bd[0],C_.bd[1],C_.bd[2]);doc.setLineWidth(.8);doc.line(M+26+bw+9,26,M+26+bw+9,39);
+    doc.setFont("helvetica","normal");doc.setFontSize(10);color(C_.txt2);text(title,M+26+bw+18,35);
+    doc.setFontSize(8);text(gen,W-M,35,{align:"right"});
+    doc.setDrawColor(C_.bd[0],C_.bd[1],C_.bd[2]);doc.setLineWidth(.6);doc.line(M,48,W-M,48);
+    doc.line(M,H-30,W-M,H-30);doc.setFontSize(7.5);color(C_.txt2);
+    text("Dados lidos de: "+(S.files?S.files.join(", "):S.fileName),M,H-18,{maxWidth:W-2*M-90});text("Página "+i+" de "+N,W-M,H-18,{align:"right"});}
+  return doc.output("blob");
+}
+function openPdfDialog(){
+  if(!STATE)return;const fleet=vehList(STATE),V=STATE._v||STATE;
+  if(!fleet){return genPdf("veh");}
+  document.querySelectorAll("#pdfdlg [data-fleet]").forEach(e=>e.hidden=false);
+  $("#pdfopt-veh").textContent="("+(V.meta.plate||"veículo selecionado")+")";$("#pdfopt-fleet").textContent="("+fleet.length+" veículos)";
+  $("#pdfdlg-day").hidden=DAY==="all";$("#pdfdlg-day").textContent="O filtro de dia ("+DAY+") vale só para a opção Este veículo.";
+  $("#pdfdlg-msg").textContent="";$("#pdfdlg-go").disabled=false;$("#pdfdlg").showModal();
+}
+async function genPdf(scope){
+  const btn=$("#btn-pdf"),msg=$("#pdfdlg-msg");btn.disabled=true;$("#pdfdlg-go").disabled=true;msg.textContent="Gerando o PDF…";
+  try{const blob=await makePdf(scope);const V=STATE._v||STATE;
+    const name=scope==="veh"?(V.meta.plate||"veiculo")+"_diario_ignicao"+(DAY!=="all"?"_"+DAY.replace(/\//g,"-"):"")+".pdf":scope==="fleet"?"frota_diario_ignicao.pdf":"frota_viagens_repetidas.pdf";
+    if($("#pdfdlg").open)$("#pdfdlg").close();
+    window.__lastPdf={name,size:blob.size};
+    if(!DL){toast("Não foi possível baixar aqui.");return;}
+    await DL.save({filename:name,data:blob});toast("PDF salvo");
+  }catch(e){if(e&&e.code==="declined")return;console.error(e);if($("#pdfdlg").open)msg.textContent="Não consegui gerar o PDF ("+(e.message||e)+").";else toast("Não consegui gerar o PDF.");}
+  finally{btn.disabled=!STATE;$("#pdfdlg-go").disabled=false;}
+}
+$("#btn-pdf").onclick=openPdfDialog;
+$("#pdfdlg-go").onclick=()=>genPdf(document.querySelector('#pdfdlg input[name="pdfscope"]:checked').value);
+$("#pdfdlg").addEventListener("click",e=>{if(e.target===e.currentTarget)$("#pdfdlg").close();});
+
 /* ---------------- copiar / baixar ---------------- */
 function tableRows(){const V=STATE._v||STATE;return exportRows(V.rows,V.meta.plate,VIEW,DAY);}
 function fleetRows(){const out=[];for(const v of vehList(STATE)||[]){const rows=STATE.rows.filter(r=>r.veh===v.key);if(!rows.length)continue;const t=exportRows(rows,v.meta.plate||v.key,"usos","all");out.push(...(out.length?t.slice(1):t));}return out;}
@@ -1375,7 +1552,7 @@ function clearAll(){
   if(!$("#progress").hidden)cancelFlag=true;
   STATE=null;LAST_RESULTS=[];window.__lastResult=null;DAY="all";VIEW="usos";VEH=null;$("#fleet").hidden=true;$("#btn-add").disabled=true;
   $("#result").hidden=true;$("#drop").classList.remove("compact");$("#tbl").innerHTML="";$("#q-body").innerHTML="";
-  $("#btn-copy").disabled=true;$("#btn-csv").disabled=true;$("#btn-clear").disabled=true;hideError();
+  $("#btn-copy").disabled=true;$("#btn-csv").disabled=true;$("#btn-pdf").disabled=true;$("#btn-clear").disabled=true;hideError();
   toast("Tela limpa. Abra um PDF para começar.");
 }
 $("#btn-clear").onclick=clearAll;
@@ -1393,13 +1570,13 @@ const dz=$("#drop");
 document.addEventListener("drop",e=>{const fs=e.dataTransfer?[...e.dataTransfer.files]:[];if(fs.length&&$("#progress").hidden)processFiles(fs);});
 
 // download pela plataforma, quando disponível
-(async()=>{try{const d=window.claude&&window.claude.use?await window.claude.use("downloads"):null;if(d){DL=d;$("#btn-csv").hidden=false;$("#btn-csv").disabled=!STATE;}}catch(_){}})();
-const _render=render;render=function(){_render();if(DL)$("#btn-csv").disabled=false;$("#btn-add").disabled=!LAST_RESULTS.length;};
+(async()=>{try{const d=window.claude&&window.claude.use?await window.claude.use("downloads"):null;if(d){DL=d;$("#btn-csv").hidden=false;$("#btn-csv").disabled=!STATE;$("#btn-pdf").hidden=false;$("#btn-pdf").disabled=!STATE;}}catch(_){}})();
+const _render=render;render=function(){_render();if(DL){$("#btn-csv").disabled=false;$("#btn-pdf").disabled=false;}$("#btn-add").disabled=!LAST_RESULTS.length;};
 
 if(!(window.claude&&window.claude.use)){
-  DL={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:"text/csv;charset=utf-8"}));
+  DL={save:async({filename,data})=>{const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:/\.pdf$/i.test(filename)?"application/pdf":"text/csv;charset=utf-8"}));
     const a=document.createElement("a");a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return {status:"saved"};}};
-  $("#btn-csv").hidden=false;
+  $("#btn-csv").hidden=false;$("#btn-pdf").hidden=false;
 }
 // exemplo já processado (o PDF enviado no chat)
 try{const s=JSON.parse($("#sample-data").textContent);if(s){STATE=s;render();}}catch(_){}
